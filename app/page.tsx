@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getDb } from "@/lib/db";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
 import { jwtSecret } from "@/lib/env";
@@ -12,6 +12,8 @@ import {
   getSearchShortcut,
 } from "@/lib/repositories/settings";
 import { INTERVAL_TO_MS } from "@/lib/types";
+import { clientNetwork } from "@/lib/clientNetwork";
+import { linkUrls } from "@/lib/resolveLink";
 import { CategorySection } from "@/components/CategorySection";
 import { LinkCard } from "@/components/LinkCard";
 import { HealthCheckProvider } from "@/components/HealthCheckContext";
@@ -40,12 +42,11 @@ export default async function DashboardPage() {
   const intervalMs = INTERVAL_TO_MS[getHealthCheckInterval(db, userId)];
   const searchShortcut = getSearchShortcut(db, userId);
 
-  const allUrls = [
-    ...categories.flatMap((c) =>
-      c.links.flatMap((l) => [l.url, ...(l.url_alt ? [l.url_alt] : [])]),
-    ),
-    ...uncategorized.flatMap((l) => [l.url, ...(l.url_alt ? [l.url_alt] : [])]),
-  ];
+  const allLinks = [...categories.flatMap((c) => c.links), ...uncategorized];
+  const allUrls = allLinks.flatMap(linkUrls);
+  // Decided as the page renders, so links open the right url from the first
+  // paint, and even with health checks turned off.
+  const network = await clientNetwork(await headers());
 
   const hasContent =
     categories.some((c) => c.links.length > 0) || uncategorized.length > 0;
@@ -92,21 +93,24 @@ export default async function DashboardPage() {
     </div>
   );
 
-  const searchLinks = [
-    ...categories.flatMap((c) => c.links),
-    ...uncategorized,
-  ].map(({ id, name, url, url_alt, icon_type, icon_value }) => ({
-    id,
-    name,
-    url,
-    url_alt,
-    icon_type,
-    icon_value,
-  }));
+  const searchLinks = allLinks.map(
+    ({ id, name, url, url_alt, icon_type, icon_value }) => ({
+      id,
+      name,
+      url,
+      url_alt,
+      icon_type,
+      icon_value,
+    }),
+  );
 
   return (
     <main className="min-h-screen retro:bg-retro-bg">
-      <HealthCheckProvider urls={allUrls} intervalMs={intervalMs}>
+      <HealthCheckProvider
+        urls={allUrls}
+        intervalMs={intervalMs}
+        network={network}
+      >
         <DashboardHeader
           user={user}
           searchLinks={searchLinks}

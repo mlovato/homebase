@@ -1,6 +1,4 @@
-"use client";
-
-import { useHealthStatus } from "./HealthCheckContext";
+import type { HealthStatus } from "@/app/api/health/handler";
 
 const COLORS = {
   up: "bg-green-400",
@@ -15,12 +13,11 @@ const LABELS = {
 } as const;
 
 interface StatusDotProps {
-  url: string;
+  status: HealthStatus;
   showAlt?: boolean;
 }
 
-export function StatusDot({ url, showAlt = false }: StatusDotProps) {
-  const status = useHealthStatus(url);
+export function StatusDot({ status, showAlt = false }: StatusDotProps) {
   const dot = (
     <span
       role="status"

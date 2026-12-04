@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySessionToken, COOKIE_NAME } from "@/lib/auth";
 import { jwtSecret } from "@/lib/env";
-import { firstForwardedValue } from "@/lib/forwarded";
+import { requestHost } from "@/lib/forwarded";
 
 /** Pages reachable without a session. API routes never reach this check. */
 const PUBLIC_PATHS = ["/admin/login"];
@@ -29,12 +29,8 @@ function isForeignOriginMutation(request: NextRequest): boolean {
   const origin = request.headers.get("origin");
   if (!origin) return false;
 
-  // A reverse proxy may rewrite Host; the browser's Origin names the address
-  // the user actually visited. A browser cannot set x-forwarded-host on a
-  // simple request — a custom header would force a preflight.
-  const host =
-    firstForwardedValue(request.headers.get("x-forwarded-host")) ??
-    request.headers.get("host");
+  // The browser's Origin names the address the user actually visited.
+  const host = requestHost(request.headers);
   try {
     return new URL(origin).host !== host;
   } catch {

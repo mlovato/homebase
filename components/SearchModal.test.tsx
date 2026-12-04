@@ -6,6 +6,7 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SearchModal } from "./SearchModal";
 import { HealthCheckContext } from "./HealthCheckContext";
+import type { SearchLink } from "@/lib/types";
 
 const links = [
   {
@@ -175,7 +176,7 @@ describe("SearchModal", () => {
 });
 
 describe("url_alt resolution", () => {
-  const altLinks = [
+  const altLinks: SearchLink[] = [
     {
       id: 1,
       name: "Grafana",
@@ -186,42 +187,31 @@ describe("url_alt resolution", () => {
     },
   ];
 
-  it("uses alt url in anchor href when primary is down", () => {
+  // Same rules as the cards (lib/resolveLink): the network picks the url.
+  function renderOn(network: "lan" | "remote", links = altLinks) {
     render(
-      <HealthCheckContext.Provider value={{ "http://grafana.local": "down" }}>
-        <SearchModal links={altLinks} shortcut="mod+k" />
+      <HealthCheckContext.Provider
+        value={{ network, statuses: { "http://grafana.local": "down" } }}
+      >
+        <SearchModal links={links} shortcut="mod+k" />
       </HealthCheckContext.Provider>,
     );
     open();
-    const anchor = screen.getByRole("option");
-    expect(anchor).toHaveAttribute("href", "http://grafana.remote");
+    return screen.getByRole("option");
+  }
+
+  it("opens the primary url on the LAN even when its check failed", () => {
+    expect(renderOn("lan")).toHaveAttribute("href", "http://grafana.local");
   });
 
-  it("uses primary url in anchor href when primary is up", () => {
-    render(
-      <HealthCheckContext.Provider value={{ "http://grafana.local": "up" }}>
-        <SearchModal links={altLinks} shortcut="mod+k" />
-      </HealthCheckContext.Provider>,
-    );
-    open();
-    const anchor = screen.getByRole("option");
-    expect(anchor).toHaveAttribute("href", "http://grafana.local");
+  it("opens the alt url away from home", () => {
+    expect(renderOn("remote")).toHaveAttribute("href", "http://grafana.remote");
   });
 
-  it("uses primary url when url_alt is null even if primary is down", () => {
-    render(
-      <HealthCheckContext.Provider value={{ "http://grafana.local": "down" }}>
-        <SearchModal
-          links={[{ ...altLinks[0], url_alt: null }]}
-          shortcut="mod+k"
-        />
-      </HealthCheckContext.Provider>,
-    );
-    open();
-    expect(screen.getByRole("option")).toHaveAttribute(
-      "href",
-      "http://grafana.local",
-    );
+  it("opens the primary url away from home when there is no alt", () => {
+    expect(
+      renderOn("remote", [{ ...altLinks[0], url_alt: null }]),
+    ).toHaveAttribute("href", "http://grafana.local");
   });
 });
 

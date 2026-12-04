@@ -69,7 +69,8 @@ type SearchShortcut = string; // "mod+k", "mod+j", or single character
 | Allowed image types | PNG, JPG, JPEG, GIF, ICO, WebP | `/api/upload` |
 | Icon search min     | 2 chars  | `/api/icons`     |
 | Icon search results | 8 max    | `/api/icons`     |
-| Health check timeout| 5 seconds| `/api/health`    |
+| Health check budget | 3.5 s per url (2 attempts) | `app/api/health/handler.ts` |
+| Status round cut-off| 5 seconds| `components/HealthCheckContext.tsx` |
 | JWT expiry          | 30 days  | `lib/auth.ts`    |
 | Password min length | 4 chars  | API validation   |
 

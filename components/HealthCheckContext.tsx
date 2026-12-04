@@ -1,114 +1,126 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useRef } from "react";
+import {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 import type { HealthStatus } from "@/app/api/health/handler";
-import { withFetchTimeout } from "@/lib/fetchTimeout";
-
-type StatusMap = Record<string, HealthStatus>;
-
-let pendingGate: Promise<boolean> | null = null;
+import type { HealthMessage } from "@/app/api/health/links/handler";
+import type { Network } from "@/lib/clientNetwork";
+import { readHealthFeed } from "@/lib/healthFeed";
+import {
+  resolveLink,
+  type HealthState,
+  type ResolvedLink,
+} from "@/lib/resolveLink";
+import type { Link } from "@/lib/types";
 
 /**
- * The offline gate: whether the browser can reach the dashboard's own server.
- *
- * Asked without a url, so the server probes nothing, and shared by every check
- * that runs while it is in flight. One call per url used to queue dozens on the
- * browser's six connections to this origin, and the checks behind the slow
- * ones timed out — showing services that were up as down.
- *
- * Bounded, because the poller waits for every url in the round before
- * scheduling the next one: one unanswered gate call stopped every dot on the
- * dashboard from ever updating again.
+ * The promise to the user: every status is on screen within this long of
+ * asking. The server's own checks give up sooner (3.5 s), so this only cuts
+ * off a feed that stalled on the way and shows what it left out as down.
  */
-function dashboardReachable(): Promise<boolean> {
-  pendingGate ??= withFetchTimeout((signal) => fetch("/api/health", { signal }))
-    .then(
-      () => true,
-      () => false,
-    )
-    .finally(() => {
-      pendingGate = null;
-    });
-  return pendingGate;
+export const ROUND_TIMEOUT_MS = 5000;
+
+export type Checker = typeof readHealthFeed;
+
+export const HealthCheckContext = createContext<HealthState>({
+  network: null,
+  statuses: {},
+});
+
+export function useResolvedLink(
+  link: Pick<Link, "url" | "url_alt">,
+): ResolvedLink {
+  return resolveLink(link, useContext(HealthCheckContext));
 }
-
-export const HealthCheckContext = createContext<StatusMap>({});
-
-export function useHealthStatus(url: string): HealthStatus {
-  return useContext(HealthCheckContext)[url] ?? "unknown";
-}
-
-export async function checkHealthClient(url: string): Promise<HealthStatus> {
-  if (!url) return "unknown";
-  if (!url.startsWith("http://") && !url.startsWith("https://"))
-    return "unknown";
-
-  // If the browser is offline, a no-cors probe could give a false positive
-  // (see 8586023).
-  if (!(await dashboardReachable())) return "down";
-
-  // Verify the browser can actually reach the service — catches local-only
-  // services the server sees but the browser cannot (e.g. on cellular),
-  // and handles .local mDNS that Docker cannot resolve (see e23a2d8).
-  // Timeout prevents hanging on unreachable private IPs with no route.
-  try {
-    await withFetchTimeout((signal) =>
-      fetch(url, {
-        method: "HEAD",
-        mode: "no-cors",
-        cache: "no-store",
-        signal,
-      }),
-    );
-    return "up";
-  } catch {
-    return "down";
-  }
-}
-
-export type Checker = (url: string) => Promise<HealthStatus>;
 
 interface HealthCheckProviderProps {
   urls: string[];
   intervalMs: number | null;
+  /** Where the browser is, when the page decided it as it rendered. */
+  network?: Network;
   checker?: Checker;
   children: React.ReactNode;
 }
 
+/**
+ * Polls the server's status feed. The server checks every url, from where the
+ * services run: a browser cannot probe an http:// address from an https page,
+ * and the network it is on decides only which url a link opens.
+ */
 export function HealthCheckProvider({
   urls,
   intervalMs,
-  checker = checkHealthClient,
+  network: renderedNetwork,
+  checker = readHealthFeed,
   children,
 }: HealthCheckProviderProps) {
-  const [statuses, setStatuses] = useState<StatusMap>({});
+  // The feed names the network again each round, for a page that could not.
+  const [network, setNetwork] = useState<Network | null>(
+    renderedNetwork ?? null,
+  );
+  const [statuses, setStatuses] = useState<Record<string, HealthStatus>>({});
   const checkerRef = useRef(checker);
   checkerRef.current = checker;
   // Deduplicated and order-independent: the caller rebuilds this list from
   // component state, so a drag-and-drop reorder hands over the same urls in a
-  // new order, and two links can legitimately share one url. Keying on the raw
-  // array restarted the whole cycle for a reorder and pinged shared urls twice.
+  // new order. Keying on the raw array restarted the whole cycle for a reorder.
+  // It restarts on a real change, so a link just added is checked at once.
   const urlsKey = JSON.stringify([...new Set(urls)].sort());
 
   useEffect(() => {
     const targets: string[] = JSON.parse(urlsKey);
     if (targets.length === 0 || intervalMs === null) return;
 
-    let cycleId = 0;
     let timeoutId: ReturnType<typeof setTimeout>;
+    // The round in flight; a newer round or the cleanup replaces it, and a
+    // replaced round may no longer write.
+    let round: AbortController | null = null;
+
+    const setStatus = (url: string, status: HealthStatus) =>
+      setStatuses((prev) =>
+        prev[url] === status ? prev : { ...prev, [url]: status },
+      );
 
     const check = async () => {
-      const id = ++cycleId;
-      await Promise.all(
-        targets.map(async (url) => {
-          const status = await checkerRef.current(url);
-          if (id !== cycleId) return;
-          setStatuses((prev) =>
-            prev[url] === status ? prev : { ...prev, [url]: status },
-          );
-        }),
-      );
-      if (id !== cycleId) return;
+      round?.abort();
+      const controller = new AbortController();
+      round = controller;
+      const isCurrent = () => round === controller;
+      const cutOff = setTimeout(() => controller.abort(), ROUND_TIMEOUT_MS);
+      const reported = new Set<string>();
+
+      const onMessage = (message: HealthMessage) => {
+        if (!isCurrent()) return;
+        if ("network" in message) {
+          setNetwork(message.network);
+        } else {
+          reported.add(message.url);
+          setStatus(message.url, message.status);
+        }
+      };
+
+      try {
+        const outcome = await checkerRef.current(controller.signal, onMessage);
+        if (!isCurrent()) return;
+        // A refusal (an expired session) says nothing about the services.
+        if (outcome === "refused") setStatuses({});
+      } catch {
+        if (!isCurrent()) return;
+        // No answer within the round, or none at all: offline, or the
+        // dashboard is down. Nothing it has not vouched for can be opened.
+        targets
+          .filter((url) => !reported.has(url))
+          .forEach((url) => setStatus(url, "down"));
+      } finally {
+        clearTimeout(cutOff);
+      }
+
       // Hidden tabs stop polling; onVisibilityChange restarts the chain. Without
       // this a dashboard left open in a background tab pings every service for
       // as long as the browser is running.
@@ -128,14 +140,17 @@ export function HealthCheckProvider({
     document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      cycleId++;
+      round?.abort();
+      round = null;
       clearTimeout(timeoutId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [urlsKey, intervalMs]);
 
+  const value = useMemo(() => ({ network, statuses }), [network, statuses]);
+
   return (
-    <HealthCheckContext.Provider value={statuses}>
+    <HealthCheckContext.Provider value={value}>
       {children}
     </HealthCheckContext.Provider>
   );

@@ -12,6 +12,7 @@ import type { SearchLink, SearchShortcut } from "@/lib/types";
 import { parseShortcut } from "@/lib/types";
 import { fuzzyMatches } from "@/lib/fuzzy";
 import { LinkIcon } from "./LinkIcon";
+import { resolveLink } from "@/lib/resolveLink";
 import { HealthCheckContext } from "./HealthCheckContext";
 
 interface SearchModalProps {
@@ -59,17 +60,13 @@ export function SearchModal({
     },
     [onOpenChange],
   );
-  const statusMap = useContext(HealthCheckContext);
+  const health = useContext(HealthCheckContext);
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const selectedRef = useRef<HTMLAnchorElement>(null);
 
-  function resolveUrl(link: SearchLink): string {
-    return statusMap[link.url] === "down" && link.url_alt != null
-      ? link.url_alt
-      : link.url;
-  }
+  const hrefOf = (link: SearchLink) => resolveLink(link, health).href;
 
   const filtered = useMemo(() => {
     const needle = query.trim();
@@ -124,7 +121,7 @@ export function SearchModal({
       setSelectedIndex((i) => (i - 1 + count) % count);
     } else if (e.key === "Enter" && filtered[selectedIndex]) {
       window.open(
-        resolveUrl(filtered[selectedIndex]),
+        hrefOf(filtered[selectedIndex]),
         "_blank",
         "noopener,noreferrer",
       );
@@ -200,7 +197,7 @@ export function SearchModal({
                 ref={i === selectedIndex ? selectedRef : undefined}
                 role="option"
                 aria-selected={i === selectedIndex}
-                href={resolveUrl(link)}
+                href={hrefOf(link)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={close}

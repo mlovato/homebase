@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { LinkCard } from "./LinkCard";
 import { HealthCheckContext } from "./HealthCheckContext";
+import type { HealthState } from "@/lib/resolveLink";
 import type { Link } from "@/lib/types";
 
 const baseLink: Link = {
@@ -124,7 +125,9 @@ describe("LinkCard", () => {
 
   it("shows status dot when intervalMs is a number", () => {
     render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "up" }}>
+      <HealthCheckContext.Provider
+        value={{ network: "lan", statuses: { [baseLink.url]: "up" } }}
+      >
         <LinkCard link={baseLink} intervalMs={10000} />
       </HealthCheckContext.Provider>,
     );
@@ -142,63 +145,41 @@ describe("LinkCard", () => {
   });
 });
 
+// The rules themselves are tested in lib/resolveLink; these check the card
+// follows them.
 describe("url_alt resolution", () => {
   const altLink: Link = { ...baseLink, url_alt: "http://plex.remote" };
 
-  it("uses primary url when primary is up", () => {
+  function renderOn(
+    network: HealthState["network"],
+    statuses: HealthState["statuses"] = {},
+  ) {
     render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "up" }}>
-        <LinkCard link={altLink} />
-      </HealthCheckContext.Provider>,
-    );
-    expect(screen.getByRole("link")).toHaveAttribute("href", baseLink.url);
-  });
-
-  it("uses primary url when status is unknown", () => {
-    render(
-      <HealthCheckContext.Provider value={{}}>
-        <LinkCard link={altLink} />
-      </HealthCheckContext.Provider>,
-    );
-    expect(screen.getByRole("link")).toHaveAttribute("href", baseLink.url);
-  });
-
-  it("uses alt url when primary is down and url_alt is set", () => {
-    render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "down" }}>
+      <HealthCheckContext.Provider value={{ network, statuses }}>
         <LinkCard link={altLink} intervalMs={10000} />
       </HealthCheckContext.Provider>,
     );
-    expect(screen.getByRole("link")).toHaveAttribute(
-      "href",
-      "http://plex.remote",
-    );
-  });
+  }
 
-  it("uses primary url when primary is down but url_alt is null", () => {
-    render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "down" }}>
-        <LinkCard link={baseLink} intervalMs={10000} />
-      </HealthCheckContext.Provider>,
-    );
+  it("opens the primary url on the LAN even when its check failed", () => {
+    renderOn("lan", { [baseLink.url]: "down" });
     expect(screen.getByRole("link")).toHaveAttribute("href", baseLink.url);
+    expect(screen.queryByLabelText(/alternative url/i)).not.toBeInTheDocument();
   });
 
-  it("shows alt pill when using alt url", () => {
-    render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "down" }}>
-        <LinkCard link={altLink} intervalMs={10000} />
-      </HealthCheckContext.Provider>,
-    );
+  it("opens the alt url away from home, with the alt pill", () => {
+    renderOn("remote", { [baseLink.url]: "up" });
+    expect(screen.getByRole("link")).toHaveAttribute("href", altLink.url_alt);
     expect(screen.getByLabelText(/alternative url/i)).toBeInTheDocument();
   });
 
-  it("does not show alt pill when using primary url", () => {
-    render(
-      <HealthCheckContext.Provider value={{ [baseLink.url]: "up" }}>
-        <LinkCard link={altLink} intervalMs={10000} />
-      </HealthCheckContext.Provider>,
-    );
-    expect(screen.queryByLabelText(/alternative url/i)).not.toBeInTheDocument();
+  it("shows the service online when the server reached either url", () => {
+    renderOn("remote", { [baseLink.url]: "up", [altLink.url_alt!]: "down" });
+    expect(screen.getByRole("status")).toHaveAttribute("aria-label", "online");
+  });
+
+  it("shows the service offline once both urls failed", () => {
+    renderOn("remote", { [baseLink.url]: "down", [altLink.url_alt!]: "down" });
+    expect(screen.getByRole("status")).toHaveAttribute("aria-label", "offline");
   });
 });

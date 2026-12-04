@@ -39,4 +39,26 @@ describe("withFetchTimeout", () => {
       jest.useRealTimers();
     }
   });
+
+  it("aborts at the timeout it is given", async () => {
+    jest.useFakeTimers();
+    try {
+      let signal!: AbortSignal;
+      const settled = withFetchTimeout(
+        (s) =>
+          new Promise<void>((resolve) => {
+            signal = s;
+            s.addEventListener("abort", () => resolve());
+          }),
+        1000,
+      );
+      await jest.advanceTimersByTimeAsync(999);
+      expect(signal.aborted).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await settled;
+      expect(signal.aborted).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

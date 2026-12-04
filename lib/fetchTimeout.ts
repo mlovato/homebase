@@ -15,9 +15,10 @@ export const FETCH_TIMEOUT_MS = 5000;
  */
 export async function withFetchTimeout<T>(
   run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number = FETCH_TIMEOUT_MS,
 ): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await run(controller.signal);
   } finally {

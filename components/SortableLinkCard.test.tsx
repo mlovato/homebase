@@ -47,7 +47,9 @@ describe("SortableLinkCard", () => {
 
   it("shows status dot when intervalMs is a number", () => {
     render(
-      <HealthCheckContext.Provider value={{ "http://plex.local": "up" }}>
+      <HealthCheckContext.Provider
+        value={{ network: "lan", statuses: { "http://plex.local": "up" } }}
+      >
         <SortableLinkCard
           link={link}
           onEdit={jest.fn()}

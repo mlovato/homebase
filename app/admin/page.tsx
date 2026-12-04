@@ -17,6 +17,7 @@ import { SettingsTab } from "@/components/SettingsTab";
 import { UsersTab } from "@/components/UsersTab";
 import { UserAvatar } from "@/components/UserAvatar";
 import { HealthCheckProvider } from "@/components/HealthCheckContext";
+import { linkUrls } from "@/lib/resolveLink";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
   PointerSensor,
@@ -317,15 +318,10 @@ export default function AdminPage() {
     [categories],
   );
   const allUrls = useMemo(
-    () => [
-      ...categories.flatMap((c) =>
-        c.links.flatMap((l) => [l.url, ...(l.url_alt ? [l.url_alt] : [])]),
+    () =>
+      [...categories.flatMap((c) => c.links), ...uncategorized].flatMap(
+        linkUrls,
       ),
-      ...uncategorized.flatMap((l) => [
-        l.url,
-        ...(l.url_alt ? [l.url_alt] : []),
-      ]),
-    ],
     [categories, uncategorized],
   );
 

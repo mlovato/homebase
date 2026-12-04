@@ -13,3 +13,14 @@ export function firstForwardedValue(raw: string | null): string | null {
   const first = raw.split(",")[0].trim();
   return first === "" ? null : first;
 }
+
+/**
+ * The host the browser visited. A reverse proxy may rewrite Host and name the
+ * original in `X-Forwarded-Host`; a browser cannot set that header on a simple
+ * request, since a custom header forces a preflight.
+ */
+export function requestHost(headers: Pick<Headers, "get">): string | null {
+  return (
+    firstForwardedValue(headers.get("x-forwarded-host")) ?? headers.get("host")
+  );
+}

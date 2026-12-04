@@ -402,6 +402,8 @@ Update user settings.
 
 ## Health Checks
 
+How a url is judged, for every health route: a `HEAD` request that does not follow redirects. Any answer means `up` (a login page, a 404 or a 500 come from a running service) except a proxy's `502`, `503` or `504`, which mean its backend is gone. A certificate the server refuses (self-signed, expired) also means `up`: the service completed the handshake. A url gets two attempts, the second no sooner than 750 ms after the first, and an answer within 3.5 s in all.
+
 ### GET /api/health
 
 Check if a single URL is reachable.
@@ -442,6 +444,26 @@ Check multiple URLs in parallel.
 ```
 
 **400 Bad Request** — More than 100 URLs in one request.
+
+---
+
+### GET /api/health/links
+
+The dashboard's status feed: checks every `url` and `url_alt` of the caller's own links and streams the results as newline-delimited JSON (`application/x-ndjson`), each line sent the moment its check answers. It takes no parameters, so it probes nothing the caller names.
+
+The first line says where the server sees the browser: `lan` (opened by a LAN address, from a private client IP, or from the same public address the dashboard's domain resolves to) or `remote`. Cards open `url` on the LAN and `url_alt` when remote.
+
+**200 OK**
+
+```
+{"network":"lan"}
+{"url":"http://192.168.1.120:32400","status":"up"}
+{"url":"http://100.87.19.36:32400","status":"down"}
+```
+
+The stream ends within about 3.5 seconds. It is sent with `X-Accel-Buffering: no` and `Cache-Control: no-store, no-transform`, so an nginx reverse proxy and compression pass each line on at once.
+
+**401 Unauthorized** — No valid session.
 
 ---
 

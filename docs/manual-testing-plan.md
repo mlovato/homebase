@@ -89,7 +89,8 @@ Last updated: v1.6.0
 - [ ] Gray dot appears for URLs with unknown status
 - [ ] Status dots update automatically based on the configured interval
 - [ ] Status dots refresh when the browser tab regains focus
-- [ ] A `/api/health` call that never answers does not stop the other dots from updating
+- [ ] A status feed (`/api/health/links`) that stalls shows the dots it has not reported as down after 5 s, and the next round still runs
+- [ ] Away from home (cellular, Tailscale on) cards show the ALT pill and open the `url_alt`; on the home Wi-Fi they open the primary `url`
 - [ ] Polling stops while the tab is hidden (no requests in the network log)
 - [ ] Reordering links in the admin panel does not trigger a fresh round of pings
 

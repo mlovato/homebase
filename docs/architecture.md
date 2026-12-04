@@ -34,7 +34,7 @@ Homebase follows a standard Next.js App Router architecture with server-rendered
 │  │  /api/links             CRUD + reorder                    │   │
 │  │  /api/users             CRUD (admin only)                 │   │
 │  │  /api/settings          Read/update per-user settings     │   │
-│  │  /api/health            Single + batch URL health checks  │   │
+│  │  /api/health            Single, batch + streamed checks   │   │
 │  │  /api/icons             Fuzzy icon search (CDN metadata)  │   │
 │  │  /api/favicon           Favicon proxy + extraction        │   │
 │  │  /api/upload            Custom icon image upload          │   │
@@ -91,15 +91,17 @@ Client                          Server
   │  200 (rendered HTML)          │
   │◄──────────────────────────────┤
   │                               │
-  │  GET  /api/health?url=…       │
-  │  (one request per link URL)   │
+  │  GET  /api/health/links       │
+  │  (one request per round)      │
   ├──────────────────────────────►│
-  │                               ├── HEAD request to that URL (5s timeout)
-  │  200 { status }               │
+  │                               ├── Decide the network (LAN / away)
+  │                               ├── HEAD every url + url_alt of the
+  │                               │   caller's links, in parallel
+  │  {"network":"lan"}            │   (1.75s an attempt, one retry,
+  │  {"url":…,"status":"up"} …    │    3.5s at most per url)
   │◄──────────────────────────────┤
-  │  then a no-cors HEAD straight │
-  │  from the browser, which is   │
-  │  what decides up/down         │
+  │  one NDJSON line per url, the │
+  │  moment its check answers     │
   │                               │
   │  (repeats on interval)        │
 ```
@@ -187,7 +189,12 @@ The `proxy.ts` middleware intercepts every request to `/` and `/admin/*`, verify
 
 ### Health Check Architecture
 
-Health checks use HEAD requests with a 5-second timeout. The `HealthCheckContext` React context provides a URL-to-status map to all dashboard components. Polling is configurable per user (10s/30s/60s/never) and pauses when the browser tab is hidden (Visibility API), resuming on focus.
+Two questions are answered separately, so the dashboard behaves the same on the home LAN and away over Tailscale:
+
+- **Does the service run?** The server checks every `url` and `url_alt` of the caller's links (`GET /api/health/links`), from where the services run. A browser cannot do this itself: from the https dashboard it may not request `http://` addresses (mixed content, local-network prompts), and a `no-cors` probe cannot read the status. The service shows online when either url answers. What counts as an answer, and the time each url gets, are in [api.md](api.md#health-checks); the browser marks whatever has not reported after 5 s as down.
+- **Which url opens?** Decided from where the browser is (`lib/clientNetwork.ts`), as the dashboard renders and again with each round of the feed: a LAN address in the page's host, a private forwarded client IP, or a client IP equal to the public address the dashboard's own domain resolves to (hairpin NAT) mean the LAN, and the card opens `url`. Anything else is away, and it opens `url_alt` when there is one. `lib/resolveLink.ts` holds both rules for the cards and the search.
+
+Polling is configurable per user (10s/30s/60s/never) and pauses when the browser tab is hidden (Visibility API), resuming on focus.
 
 ### Icon System
 
@@ -218,8 +225,8 @@ lib/db.ts ◄── lib/repositories/*.ts (all query modules)
      │
      └── app/api/*/route.ts (API routes get db instance)
 
-components/HealthCheckContext.tsx ◄── app/page.tsx (wraps dashboard)
-                                 ◄── components/StatusDot.tsx (consumes status)
+components/HealthCheckContext.tsx ◄── app/page.tsx, app/admin/page.tsx (wrap the links)
+                                 ◄── components/LinkCard.tsx, SearchModal.tsx (via lib/resolveLink.ts)
 ```
 
 ## File Organization Conventions
